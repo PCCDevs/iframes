@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>YOMI Hustle Prototype</title>
+    <style>
+        body { background: #1a1a1a; color: white; font-family: sans-serif; display: flex; flex-direction: column; align-items: center; }
+        canvas { background: #000; border: 2px solid #555; }
+        .controls { margin-top: 10px; padding: 10px; background: #333; border-radius: 5px; }
+        .status { margin-bottom: 10px; font-weight: bold; color: #4CAF50; }
+    </style>
+</head>
+<body>
+    <h1>JS-Hustle</h1>
+    <div class="status" id="statusMsg">Select moves for both players...</div>
+    <canvas id="gameCanvas" width="800" height="600"></canvas>
+    
+    <div class="controls">
+        <div style="color: #ff4444">
+            <strong>P1 (Red):</strong> 
+            <button onclick="selectMove(1, 0)">Dash (Fast)</button>
+            <button onclick="selectMove(1, 1)">Punch (Med)</button>
+            <button onclick="selectMove(1, 2)">Kick (Slow/Strong)</button>
+            <span id="p1Select">None</span>
+        </div>
+        <div style="color: #4444ff; margin-top:5px;">
+            <strong>P2 (Blue):</strong> 
+            <button onclick="selectMove(2, 0)">Backstep (Safe)</button>
+            <button onclick="selectMove(2, 1)">Whip (Med)</button>
+            <button onclick="selectMove(2, 2)">Lasso (Long Range)</button>
+            <span id="p2Select">None</span>
+        </div>
+        <div style="margin-top:10px; text-align: center;">
+            <button id="executeBtn" onclick="executeTurn()" disabled style="padding: 10px 30px; font-weight: bold; cursor: pointer;">EXECUTE TURN</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const GROUND_Y = 500;
+
+        // --- Game Data ---
+        const MOVES = {
+            ninja: [
+                { name: "Dash", frames: 20, damage: 0, dx: 15, range: 0, type: "move" },
+                { name: "Punch", frames: 30, damage: 10, dx: 2, range: 60, type: "attack" },
+                { name: "Kick", frames: 45, damage: 20, dx: 5, range: 80, type: "attack" }
+            ],
+            cowboy: [
+                { name: "Backstep", frames: 25, damage: 0, dx: -10, range: 0, type: "move" },
+                { name: "Whip", frames: 40, damage: 15, dx: 2, range: 70, type: "attack" },
+                { name: "Lasso", frames: 60, damage: 25, dx: 0, range: 250, type: "attack" }
+            ]
+        };
+
+        let p1 = { x: 200, y: 400, color: '#ff4444', hp: 100, moves: MOVES.ninja, currentMove: null, frame: 0, facingRight: true, nextMoveIdx: null };
+        let p2 = { x: 600, y: 400, color: '#4444ff', hp: 100, moves: MOVES.cowboy, currentMove: null, frame: 0, facingRight: false, nextMoveIdx: null };
+        
+        let gameState = "INPUT"; // INPUT or SIMULATE
+
+        function selectMove(playerNum, moveIdx) {
+            if (gameState !== "INPUT") return;
+            
+            if (playerNum === 1) {
+                p1.nextMoveIdx = moveIdx;
+                document.getElementById('p1Select').innerText = p1.moves[moveIdx].name;
+            } else {
+                p2.nextMoveIdx = moveIdx;
+                document.getElementById('p2Select').innerText = p2.moves[moveIdx].name;
+            }
+
+            // Enable Execute button if both ready
+            document.getElementById('executeBtn').disabled = (p1.nextMoveIdx === null || p2.nextMoveIdx === null);
+            
+            if (p1.nextMoveIdx !== null && p2.nextMoveIdx !== null) {
+                document.getElementById('statusMsg').innerText = "Ready to Execute! Press the button.";
+            }
+        }
+
+        function executeTurn() {
+            if (p1.nextMoveIdx === null || p2.nextMoveIdx === null) return;
+            
+            // Lock in moves
+            p1.currentMove = p1.moves[p1.nextMoveIdx];
+            p2.currentMove = p2.moves[p2.nextMoveIdx];
+            
+            // Reset frame counters
+            p1.frame = 0;
+            p2.frame = 0;
+            p1.isHit = false;
+            p2.isHit = false;
+
+            gameState = "SIMULATE";
+            document.getElementById('executeBtn').disabled = true;
+            document.getElementById('statusMsg').innerText = "Simulating...";
+            
+            gameLoop();
+        }
+
+        function updateCharacter(char, enemy) {
+            if (!char.currentMove) return;
+
+            const move = char.currentMove;
+            const startup = Math.floor(move.frames * 0.3);
+            const active = Math.floor(move.frames * 0.3);
+            
+            // Movement
+            const dir = char.facingRight ? 1 : -1;
+            char.x += move.dx * dir;
+            
+            // Boundaries
+            char.x = Math.max(0, Math.min(char.x, 800 - 50));
+
+            // Attack Logic (Active Frames)
+            const isActive = char.frame > startup && char.frame <= (startup + active);
+            
+            if (isActive && move.type === "attack" && !enemy.isHit) {
+                // Hitbox Calc
+                let hitX = char.facingRight ? char.x + 50 : char.x - move.range;
+                let hitW = move.range;
+                
+                // Simple AABB Collision
+                if (hitX < enemy.x + 50 && hitX + hitW > enemy.x) {
+                    // Hit confirmed
+                    enemy.hp -= move.damage;
+                    enemy.isHit = true; // Prevent multi-hit
+                    console.log("Hit!");
+                }
+            }
+
+            char.frame++;
+            if (char.frame >= move.frames) {
+                char.currentMove = null;
+            }
+        }
+
+        function drawCharacter(char) {
+            let color = char.color;
+            
+            if (char.currentMove) {
+                const move = char.currentMove;
+                const startup = Math.floor(move.frames * 0.3);
+                const active = Math.floor(move.frames * 0.3);
+
+                if (char.frame <= startup) color = "white"; // Startup
+                else if (char.frame <= startup + active) color = "#00ff00"; // Active
+                else color = "#888"; // Recovery
+            }
+
+            ctx.fillStyle = color;
+            ctx.fillRect(char.x, char.y, 50, 100);
+
+            // Health Bar
+            ctx.fillStyle = "red";
+            ctx.fillRect(char.x, char.y - 20, 50, 10);
+            ctx.fillStyle = "#00ff00";
+            ctx.fillRect(char.x, char.y - 20, 50 * (char.hp / 100), 10);
+        }
+
+        function gameLoop() {
+            if (gameState !== "SIMULATE") return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Draw Ground
+            ctx.strokeStyle = "white";
+            ctx.beginPath();
+            ctx.moveTo(0, GROUND_Y);
+            ctx.lineTo(800, GROUND_Y);
+            ctx.stroke();
+
+            // Update
+            updateCharacter(p1, p2);
+            updateCharacter(p2, p1);
+
+            // Draw
+            drawCharacter(p1);
+            drawCharacter(p2);
+
+            // Check if turn ended
+            if (!p1.currentMove && !p2.currentMove) {
+                gameState = "INPUT";
+                p1.nextMoveIdx = null;
+                p2.nextMoveIdx = null;
+                document.getElementById('p1Select').innerText = "None";
+                document.getElementById('p2Select').innerText = "None";
+                document.getElementById('statusMsg').innerText = "Turn Complete. Select new moves.";
+                
+                // Face each other
+                p1.facingRight = p1.x < p2.x;
+                p2.facingRight = p2.x < p1.x;
+            } else {
+                requestAnimationFrame(gameLoop);
+            }
+        }
+
+        // Initial Draw
+        ctx.fillStyle = "black";
+        ctx.fillRect(0, 0, 800, 600);
+        drawCharacter(p1);
+        drawCharacter(p2);
+
+    </script>
+</body>
+</html>
